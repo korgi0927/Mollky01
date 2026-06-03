@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MÖLKKY SCOREBOARD</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+        body { font-family: 'Plus Jakarta Sans', 'Noto Sans JP', sans-serif; }
+    </style>
+</head>
+<body class="bg-[#F9F9F7] text-stone-800 min-h-screen p-4 md:p-8 flex items-center justify-center">
+
+    <div id="app" class="w-full max-w-4xl mx-auto">
+        </div>
+
+    <script>
+        // --- 状態管理 ---
+        let players = [];
+        let isGameStarted = false;
+        let currentPlayerIndex = 0;
+        let isGameOver = false;
+        let winner = null;
+
+        // --- 画面を描画する関数 (Reactのように状態に合わせて変化) ---
+        function render() {
+            const app = document.getElementById('app');
+
+            // 1. スタート前の画面（プレイヤー登録）
+            if (!isGameStarted) {
+                app.innerHTML = `
+                    <div class="max-w-md mx-auto bg-white rounded-3xl shadow-sm p-8 border border-stone-100">
+                        <h1 class="text-3xl font-bold text-center mb-8 tracking-wider text-stone-700">MÖLKKY</h1>
+                        
+                        <div class="flex gap-2 mb-6">
+                            <input type="text" id="playerNameInput" placeholder="プレイヤー名を入力" 
+                                class="flex-1 px-4 py-3 rounded-xl bg-stone-50 border border-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 transition">
+                            <button onclick="addPlayer()" class="px-6 py-3 bg-stone-800 text-white font-medium rounded-xl hover:bg-stone-700 transition">追加</button>
+                        </div>
+
+                        <ul class="space-y-3 mb-8">
+                            ${players.map(p => `
+                                <li class="flex justify-between items-center bg-stone-50 px-4 py-3 rounded-xl">
+                                    <span class="font-medium text-stone-600">${p.name}</span>
+                                    <button onclick="removePlayer('${p.id}')" class="text-stone-400 hover:text-red-500 text-sm">削除</button>
+                                </li>
+                            `).join('')}
+                        </ul>
+
+                        <button onclick="startGame()" ${players.length === 0 ? 'disabled' : ''} 
+                            class="w-full py-4 bg-emerald-600 text-white font-bold rounded-xl hover:bg-emerald-700 disabled:bg-stone-300 disabled:cursor-not-allowed transition shadow-sm">
+                            ゲームスタート
+                        </button>
+                    </div>
+                `;
+                
+                // Enterキーでもプレイヤー追加できるようにする
+                document.getElementById('playerNameInput').addEventListener('keypress', function(e) {
+                    if (e.key === 'Enter') addPlayer();
+                });
+                return;
+            }
+
+            // 2. ゲーム中の画面
+            app.innerHTML = `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div class="space-y-4">
+                        <h2 class="text-2xl font-bold text-stone-700 mb-6 tracking-wide">SCOREBOARD</h2>
+                        ${players.map((p, index) => {
+                            const isActive = index === currentPlayerIndex && !isGameOver;
+                            return `
+                                <div class="p-5 rounded-2xl transition-all duration-300 border ${
+                                    isActive ? 'bg-white border-emerald-500 shadow-md transform scale-[1.02]' : 
+                                    p.isEliminated ? 'bg-stone-100 border-stone-200 opacity-60' : 'bg-white border-stone-100 shadow-sm'
+                                }">
+                                    <div class="flex justify-between items-center mb-2">
+                                        <span class="font-bold text-lg text-stone-700">
+                                            ${p.name} ${p.isEliminated ? '<span class="ml-2 text-sm text-red-500 font-normal">(失格)</span>' : ''}
+                                        </span>
+                                        <span class="text-3xl font-black text-emerald-600 tracking-tighter">
+                                            ${p.score}<span class="text-sm font-medium text-stone-400">/50</span>
+                                        </span>
+                                    </div>
+                                    <div class="flex gap-1 mb-3">
+                                        ${[1, 2, 3].map(m => `
+                                            <div class="h-2 w-8 rounded-full ${m <= p.misses ? 'bg-red-400' : 'bg-stone-200'}"></div>
+                                        `).join('')}
+                                    </div>
+                                    <div class="flex gap-1 flex-wrap">
+                                        ${p.history.map(h => `
+                                            <span class="text-xs bg-stone-100 text-stone-500 px-2 py-1 rounded-md">${h === 0 ? '✕' : h}</span>
+                                        `).join('')}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+
+                    <div class="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-stone-100 h-fit sticky top-8">
+                        ${isGameOver ? `
+                            <div class="text-center py-10">
+                                <h2 class="text-3xl font-black text-emerald-600 mb-2">GAME OVER</h2>
+                                <p class="text-stone-500 mb-6">Winner</p>
+                                <p class="text-4xl font-bold text-stone-800 mb-10">${winner}</p>
+                                <button onclick="resetGame()" class="px-8 py-4 bg-stone-800 text-white font-bold rounded-xl hover:bg-stone-700 transition w-full">
+                                    新しくゲームを始める
+                                </button>
+                            </div>
+                        ` : `
+                            <div class="text-center mb-8">
+                                <p class="text-stone-500 text-sm font-medium mb-1">現在のプレイヤー</p>
+                                <h3 class="text-3xl font-bold text-stone-800">${players[currentPlayerIndex]?.name}</h3>
+                            </div>
+                            <div class="grid grid-cols-3 gap-3 mb-4">
+                                ${[1,2,3,4,5,6,7,8,9,10,11,12].map(num => `
+                                    <button onclick="handleScore(${num})" class="aspect-square bg-stone-50 border border-stone-200 rounded-2xl text-2xl font-bold text-stone-700 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700 transition flex items-center justify-center active:scale-95">
+                                        ${num}
+                                    </button>
+                                `).join('')}
+                            </div>
+                            <button onclick="handleScore(0)" class="w-full py-4 bg-red-50 text-red-500 border border-red-100 font-bold text-lg rounded-2xl hover:bg-red-100 transition active:scale-95">
+                                ミス (0点)
+                            </button>
+                        `}
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- ロジック処理 ---
+        function addPlayer() {
+            const input = document.getElementById('playerNameInput');
+            const name = input.value.trim();
+            if (!name) return;
+            players.push({
+                id: Math.random().toString(36).substr(2, 9),
+                name: name,
+                score: 0,
+                misses: 0,
+                isEliminated: false,
+                history: []
+            });
+            input.value = '';
+            render();
+        }
+
+        function removePlayer(id) {
+            players = players.filter(p => p.id !== id);
+            render();
+        }
+
+        function startGame() {
+            if (players.length > 0) {
+                isGameStarted = true;
+                render();
+            }
+        }
+
+        function handleScore(points) {
+            if (isGameOver) return;
+            let player = players[currentPlayerIndex];
+            player.history.push(points);
+
+            if (points === 0) {
+                player.misses += 1;
+                if (player.misses >= 3) {
+                    player.isEliminated = true;
+                }
+            } else {
+                player.misses = 0;
+                player.score += points;
+
+                if (player.score === 50) {
+                    isGameOver = true;
+                    winner = player.name;
+                } else if (player.score > 50) {
+                    player.score = 25; // サドンデス・バースト規定
+                }
+            }
+            moveToNextPlayer();
+        }
+
+        function moveToNextPlayer() {
+            let nextIndex = (currentPlayerIndex + 1) % players.length;
+            let loopCount = 0;
+
+            while (players[nextIndex].isEliminated && loopCount < players.length) {
+                nextIndex = (nextIndex + 1) % players.length;
+                loopCount++;
+            }
+
+            if (loopCount >= players.length) {
+                isGameOver = true;
+                winner = "なし (全員失格)";
+            } else {
+                currentPlayerIndex = nextIndex;
+            }
+            render();
+        }
+
+        function resetGame() {
+            players = players.map(p => ({ ...p, score: 0, misses: 0, isEliminated: false, history: [] }));
+            currentPlayerIndex = 0;
+            isGameOver = false;
+            winner = null;
+            isGameStarted = false;
+            render();
+        }
+
+        // 最初の起動
+        render();
+    </script>
+</body>
+</html>
